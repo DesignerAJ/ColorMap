@@ -10,7 +10,7 @@
 
    그래서 남·북한만 우리 데이터로 그린다. 나머지 나라는 Mapbox 그대로다.
 
-     대한민국 = sido-hires.json 의 시도 17개
+     대한민국 = sido-hires.json 의 시도 (통합 뒤 16개, lib/sido-merge.mjs)
      북한     = admin1.json 의 북한 13개 (build-nk-admin1.mjs 가 만든 것)
 
    합집합을 구하지 않고 폴리곤을 그대로 이어 붙인다. 한 가지 색으로 칠하는 레이어라
@@ -25,6 +25,7 @@
 */
 import fs from 'node:fs';
 import { buildPolygons } from './lib/rings.mjs';
+import { SIDO_COUNT } from './lib/sido-merge.mjs';
 
 const R = 'recorder/js/data/';
 const PREC = 5;
@@ -131,7 +132,7 @@ function collect(features, iso, label) {
 const hires = JSON.parse(fs.readFileSync(R + 'sido-hires.json'));
 const admin1 = JSON.parse(fs.readFileSync(R + 'admin1.json'));
 const nk = admin1.features.filter((f) => f.properties.country === '북한');
-if (hires.features.length !== 17) throw new Error(`시도가 ${hires.features.length}개 — 17개여야 한다`);
+if (hires.features.length !== SIDO_COUNT) throw new Error(`시도가 ${hires.features.length}개 — ${SIDO_COUNT}개여야 한다`);
 if (nk.length !== 13) throw new Error(`북한 도가 ${nk.length}개 — 13개여야 한다`);
 
 console.log('국가 폴리곤을 만드는 중…');

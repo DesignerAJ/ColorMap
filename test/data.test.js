@@ -35,12 +35,13 @@ function inRing(pt, r) {
 }
 const inside = (pt, polys) => polys.some((p) => inRing(pt, p[0]) && !p.slice(1).some((h) => inRing(pt, h)));
 
-const SIDO = ['서울특별시','부산광역시','대구광역시','인천광역시','광주광역시','대전광역시','울산광역시',
-  '세종특별자치시','경기도','강원특별자치도','충청북도','충청남도','전북특별자치도','전라남도',
+const SIDO = ['서울특별시','부산광역시','대구광역시','인천광역시','대전광역시','울산광역시',
+  '세종특별자치시','경기도','강원특별자치도','충청북도','충청남도','전북특별자치도','전남광주통합특별시',
   '경상북도','경상남도','제주특별자치도'];
 
-test('시도 17개가 모두 있다', () => {
-  assert.equal(hires.features.length, 17);
+test('시도 16개가 모두 있다 (광주·전남은 2026-07 전남광주통합특별시로 통합)', () => {
+  assert.equal(hires.features.length, 16);
+  for (const gone of ['광주광역시', '전라남도']) assert.ok(!feat(gone), `폐지된 ${gone} 이 남아 있다`);
   for (const n of SIDO) assert.ok(feat(n), `${n} 없음`);
 });
 
@@ -67,10 +68,10 @@ test('링이 모두 닫혀 있고 점이 3개 이상이다', () => {
 test('각 시도가 자기 대표 지점을 칠한다', () => {
   const PT = {
     '서울특별시': [126.978, 37.566], '부산광역시': [129.075, 35.180], '대구광역시': [128.601, 35.869],
-    '인천광역시': [126.705, 37.456], '광주광역시': [126.851, 35.160], '대전광역시': [127.385, 36.350],
+    '인천광역시': [126.705, 37.456], '대전광역시': [127.385, 36.350],
     '울산광역시': [129.311, 35.539], '세종특별자치시': [127.289, 36.480], '경기도': [127.010, 37.290],
     '강원특별자치도': [127.729, 37.881], '충청북도': [127.490, 36.635], '충청남도': [126.800, 36.658],
-    '전북특별자치도': [127.109, 35.820], '전라남도': [126.911, 34.816], '경상북도': [128.505, 36.576],
+    '전북특별자치도': [127.109, 35.820], '전남광주통합특별시': [126.911, 34.816], '경상북도': [128.505, 36.576],
     '경상남도': [128.681, 35.228], '제주특별자치도': [126.531, 33.499],
   };
   for (const [n, pt] of Object.entries(PT)) {
@@ -80,10 +81,24 @@ test('각 시도가 자기 대표 지점을 칠한다', () => {
 
 test('도 안에 박힌 광역시는 그 도를 칠해도 안 칠해진다 (구멍이 뚫려 있다)', () => {
   for (const [inner, pt, outer] of [
-    ['대구', [128.601, 35.869], '경상북도'], ['광주', [126.851, 35.160], '전라남도'],
+    ['대구', [128.601, 35.869], '경상북도'],
     ['대전', [127.385, 36.350], '충청남도'], ['울산', [129.311, 35.539], '경상남도'],
     ['세종', [127.289, 36.480], '충청남도'], ['부산', [129.075, 35.180], '경상남도'],
   ]) assert.ok(!inside(pt, polysOf(outer)), `${outer} 를 칠하니 ${inner} 까지 칠해진다`);
+});
+
+test('전남광주: 옛 광주 자리가 구멍 없이 칠해지고, 옛 광주 경계선이 없다', () => {
+  /* 통합 전에는 전남에 광주 모양의 구멍이 있었다. 합칠 때 그 구멍이 남으면 '전남광주' 를
+     칠해도 광주 시내만 빈다. 선도 마찬가지 — 옛 광주 둘레가 행정구역선으로 남으면 안 된다.
+     광주 시내 넷(도심·광산·북구 끝·남구)과 옛 광주 경계 안쪽 bbox 를 본다. */
+  const jg = polysOf('전남광주통합특별시');
+  for (const pt of [[126.851, 35.160], [126.79, 35.14], [126.93, 35.21], [126.90, 35.10]])
+    assert.ok(inside(pt, jg), `옛 광주 ${pt} 가 전남광주로 칠해지지 않는다 (구멍이 남았다)`);
+  const lines = readJSON('recorder/js/data/korea-admin1-lines.json');
+  const inGwangju = lines.features.filter((f) => f.properties.iso === 'KR')
+    .flatMap((f) => f.geometry.coordinates)
+    .filter(([x, y]) => x > 126.70 && x < 126.97 && y > 35.08 && y < 35.24);
+  assert.equal(inGwangju.length, 0, `옛 광주 안쪽에 행정구역선 꼭짓점이 ${inGwangju.length}개 — 광주 경계선이 남았다`);
 });
 
 test('새만금: 매립지는 전북, 수면과 먼바다는 아니다', () => {
@@ -273,7 +288,7 @@ const inCountry = (pt, iso) => countryFeats(iso).some((f) => ringsOf(f.geometry)
   .some((p) => inRing(pt, p[0]) && !p.slice(1).some((h) => inRing(pt, h))));
 
 test('국가 폴리곤에 KOR·PRK 가 모두 있다', () => {
-  assert.equal(countryFeats('KOR').length, 17, '대한민국이 시도 17개로 나뉘어 있어야 한다');
+  assert.equal(countryFeats('KOR').length, 16, '대한민국이 시도 16개로 나뉘어 있어야 한다');
   assert.equal(countryFeats('PRK').length, 13, '북한이 도 13개로 나뉘어 있어야 한다');
 });
 
@@ -539,7 +554,7 @@ test('국가 폴리곤이 시도마다 나뉘어 있다', () => {
   /* 처음에는 나라별로 폴리곤 4,173개를 MultiPolygon 하나에 몰아넣었는데, 그 거대한
      feature 를 타일마다 삼각분할하면서 충남 해안에 삼각형이 뻗었다. 시도 탭은 시도마다
      feature 를 나눠 쓰고 멀쩡하므로 같은 구조를 따른다. */
-  assert.equal(countries.features.length, 30, `feature 가 ${countries.features.length}개 — 시도 17 + 북한 13 이어야 한다`);
+  assert.equal(countries.features.length, 29, `feature 가 ${countries.features.length}개 — 시도 16 + 북한 13 이어야 한다`);
   const big = countries.features
     .filter((f) => ringsOf(f.geometry).flat().reduce((s, r) => s + r.length, 0) > 200000);
   assert.deepEqual(big.map((f) => f.properties.name), [], '한 feature 에 점이 20만개를 넘는다 — 다시 뭉쳤다');

@@ -50,7 +50,7 @@ test('시도: 약칭으로 찾고 칩에는 두 글자로, title 은 정식명�
   e.click('seg-sido');
   for (const [q, short, full] of [
     ['경기', '경기', '경기도'], ['충북', '충북', '충청북도'],
-    ['전남', '전남', '전라남도'], ['경남', '경남', '경상남도'],
+    ['전남', '전남광주', '전남광주통합특별시'], ['경남', '경남', '경상남도'],
   ]) {
     e.type('sido-input', q);
     const chip = e.doc.querySelector('#sido-colored-list .chip:last-child .nm');
@@ -231,13 +231,13 @@ const typeSido = (e, q) => {
   return sidoOptions(e);
 };
 
-test('평소 시도 목록은 약칭 17줄뿐이다', () => {
+test('평소 시도 목록은 약칭 16줄뿐이다', () => {
   const e = boot();
   const opts = sidoOptions(e);
-  assert.equal(opts.length, 17, `${opts.length}줄 — 시도는 17개다 (정식명을 늘 올리면 34줄이 된다)`);
+  assert.equal(opts.length, 16, `${opts.length}줄 — 시도는 16개다 (정식명을 늘 올리면 32줄이 된다)`);
   assert.ok(opts.includes('충북'), '약칭이 없다');
   assert.ok(!opts.includes('충청북도'), '정식명이 늘 올라가 있다 — 중복이다');
-  assert.equal(new Set(opts).size, 17, '같은 값이 두 번 올라가 있다');
+  assert.equal(new Set(opts).size, 16, '같은 값이 두 번 올라가 있다');
   assert.deepEqual([...e.doc.querySelectorAll('#sido-list option')].filter((o) => o.label).map((o) => o.value), [],
     'label 이 붙어 목록에 군더더기가 보인다');
 });
@@ -258,7 +258,7 @@ test("정식명에만 걸리는 글자를 치면 그때 그 줄이 생긴다", (
 test('입력을 지우면 다시 약칭만 남는다', () => {
   const e = boot();
   typeSido(e, '충청');
-  assert.equal(typeSido(e, '').length, 17, '정식명 줄이 남아 있다');
+  assert.equal(typeSido(e, '').length, 16, '정식명 줄이 남아 있다');
 });
 
 /* ── 지도 글자(지명·도로명) 켜고 끄기 ──

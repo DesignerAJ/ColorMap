@@ -124,6 +124,20 @@ node recorder/tools/build-admin1-clip.mjs         # 영해를 잘라내고 핀�
 `build-admin1-hires.mjs` 와 `-osm.mjs` 는 **연달아 두 번 돌리면 안 됩니다** — 덮어쓴 자기
 출력을 다시 읽어 전부 건너뜁니다. 다시 만들려면 split 부터.
 
+대한민국 시도만 바뀌었을 때(시도 통합 등)는 split 을 통째로 돌리지 말고 아래 순서로 합니다.
+split 은 `admin1/` 을 비우고 다시 까는 도구라, 그 뒤 단계(hires·osm·clip)를 전부 다시 돌려야
+하기 때문입니다. 통합 대응표는 `recorder/tools/lib/sido-merge.mjs` 한 곳에 있습니다.
+
+```bash
+node recorder/tools/build-sido-hires.mjs           # 시군구 → 시도 (통합 반영)
+node recorder/tools/build-kr-admin1.mjs            # admin1.json 의 대한민국
+node recorder/tools/build-admin1-split.mjs --korea # admin1-meta·core 의 대한민국만 갈아끼운다
+node recorder/tools/build-korea-admin1-lines.mjs   # 행정구역선
+node recorder/tools/build-korea-countries.mjs      # 국가 색칠
+node recorder/tools/build-regions-sido.mjs         # regions.js 의 저해상도 폴백
+node --test test/*.test.js
+```
+
 북한 1급 행정구역(`admin1.json` 안의 '북한' 13개)은 OpenStreetMap 에서 받아
 `node recorder/tools/build-nk-admin1.mjs` 로 만듭니다. 원래 들어 있던 경계는 도당
 100~220점짜리라 도당 1.6만점인 우리 시도 옆에서 눈에 띄게 각졌고, 군사분계선 구간이

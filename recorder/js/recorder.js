@@ -359,7 +359,8 @@ function initRecorder(map) {
      설정으로 받고, 나머지 로직은 createRegionPainter 한 곳에만 있다. */
 
   const DEFAULT_COLORS = ['#5A8EDB', '#F17D38'];   // 1번/2번 기본색 (이후 순환)
-  const SIDO_SUFFIX = /(특별자치도|특별자치시|특별시|광역시|직할시|도)$/;
+  /* '통합특별시' 는 '특별시' 보다 먼저 와야 한다 — 전남광주통합특별시가 '전남광주통합' 으로 잘린다. */
+  const SIDO_SUFFIX = /(특별자치도|특별자치시|통합특별시|특별시|광역시|직할시|도)$/;
   const stripSido = (n) => n.replace(SIDO_SUFFIX, '');
   /* 도 이름의 두 글자 약칭: 충청북도 → 충북, 함경남도 → 함남, 황해북도 → 황북.
      접미사를 뗀 세 글자에서 첫 글자와 셋째 글자를 딴다 — 남북 도 이름이 모두 이 규칙을 따른다.
@@ -664,6 +665,11 @@ function initRecorder(map) {
      평소 쓰는 말과 다르다. 실제로 쓰는 두 글자(충북·경남)는 SIDO_META 에 이미 들어 있다.
      stripSido 는 검색어 별칭('충청북'으로 쳐도 찾히게)으로만 남긴다. */
   const sidoShort = (n) => (sidoMeta[n] && sidoMeta[n].s) || stripSido(n) || n;
+  /* 폐지된 시도 → 통합 시도. 시군구 원본(sigungu.json)은 국토부에서 받은 그대로라 옛 시도
+     이름('전라남도')을 달고 있다. 시군구 칩의 소속을 '전남광주 목포시' 로 보이게 하는 데 쓴다 —
+     안 거치면 SIDO_META 에 없는 이름이라 접미사만 떼어 '전라남 목포시' 가 된다.
+     데이터 쪽 표는 recorder/tools/lib/sido-merge.mjs 다. 둘을 같이 고칠 것. */
+  const SIDO_MERGED = { '광주광역시': '전남광주통합특별시', '전라남도': '전남광주통합특별시' };
   /* 목록에는 **약칭만** 올린다. 예전에는 약칭과 정식명을 각각 option 으로 넣어서,
      입력창을 누르기만 해도 17개 시도가 34줄로 펼쳐졌다 — '충북'과 '충청북도'가 나란히 떠서
      고르는 데 방해만 됐다.
@@ -847,7 +853,10 @@ function initRecorder(map) {
       suggest:   (q) => suggestByMeta(sigunguMeta, q),
       fullName:  (n) => n,
       label:     (n) => (sigunguMeta[n] && sigunguMeta[n].s) || n,
-      qualifier: (n) => sidoShort((sigunguMeta[n] && sigunguMeta[n].q) || ''),   // '경남 중구' 처럼 두 글자로
+      qualifier: (n) => {                          // '경남 중구' 처럼 두 글자로
+        const q = (sigunguMeta[n] && sigunguMeta[n].q) || '';
+        return sidoShort(SIDO_MERGED[q] || q);
+      },
       target:    (n) => sigunguMeta[n] && { center: sigunguMeta[n].c, zoom: sigunguMeta[n].z },
       load: lazyGeoLoad(dataURL('./recorder/js/data/sigungu.json'), 'js/data/sigungu.json',
         (geo) => { SIGUNGU_GEO = geo; Object.assign(sigunguMeta, buildMeta(geo, 'sido', 10)); }),
@@ -2237,15 +2246,6 @@ function initRecorder(map) {
       prev = f; return f;
     });
   }
-  // 구간 L에서 진행 t일 때의 전체 경로 거리 비율 (경유지 간 거리 차 보정 → 카메라와 동기화). _wpFracs 없으면 균등 분할 폴백.
-  function legFrac(L, t, totalLegs) {
-    if (_wpFracs && L < _wpFracs.length - 1) return _wpFracs[L] + (_wpFracs[L+1] - _wpFracs[L]) * t;
-    return (L + t) / totalLegs;
-  }
-  // 아크 경로의 '끝'을 화면상 일정 px 만큼 미리 잘라둠 → 선이 도착핀까지 안 가고 그 앞에서 멈춤(되돌아감 없음). 줌 반비례.
-  function trimArcEnd(coords) {
-    if (!coords || coords.length < 2) return coords;
-    let remain = Math.max(10, Math.min(26, 15 * 11 / map.getZoom()));
   /* 경로 좌표에서 거리 비율 t0~t1 구간만 잘라낸다.
      **잣대는 반드시 pathWpFracs·partialPath 와 같은 누적 geoDist 여야 한다** — 도(度)로 재면
      높은 위도의 동서 구간이 길게 잡혀 잘린 자리가 경유지 핀과 어긋난다. */
@@ -2296,6 +2296,15 @@ function initRecorder(map) {
     return legs.length ? legs : whole;
   }
 
+  // 구간 L에서 진행 t일 때의 전체 경로 거리 비율 (경유지 간 거리 차 보정 → 카메라와 동기화). _wpFracs 없으면 균등 분할 폴백.
+  function legFrac(L, t, totalLegs) {
+    if (_wpFracs && L < _wpFracs.length - 1) return _wpFracs[L] + (_wpFracs[L+1] - _wpFracs[L]) * t;
+    return (L + t) / totalLegs;
+  }
+  // 아크 경로의 '끝'을 화면상 일정 px 만큼 미리 잘라둠 → 선이 도착핀까지 안 가고 그 앞에서 멈춤(되돌아감 없음). 줌 반비례.
+  function trimArcEnd(coords) {
+    if (!coords || coords.length < 2) return coords;
+    let remain = Math.max(10, Math.min(26, 15 * 11 / map.getZoom()));
     // 마지막 경유지~도착 구간 화면 길이의 40%로 제한 → 줌아웃(미리보기) 시에도 경유지를 넘어 자르지 않음
     const pts = routeWaypointCoords();
     if (pts.length >= 2) {
@@ -4168,15 +4177,6 @@ function initRecorder(map) {
   // 파일명·레이어명에 쓸 안전한 이름 (빈 값이면 대체어)
   const layerName = (s, fallback) => (String(s || '').trim() || fallback).replace(/[\\/:*?"<>|]/g, '');
 
-  let _agPsdLoading = null;
-  function loadAgPsd() {
-    if (window.agPsd) return Promise.resolve(window.agPsd);
-    if (_agPsdLoading) return _agPsdLoading;
-    _agPsdLoading = new Promise((res, rej) => {
-      const s = document.createElement('script');
-      s.src = './recorder/js/vendor/ag-psd.js';
-      s.onload = () => window.agPsd ? res(window.agPsd) : rej(new Error('agPsd 전역이 없습니다'));
-      s.onerror = () => { _agPsdLoading = null; rej(new Error('recorder/js/vendor/ag-psd.js 를 불러오지 못했습니다')); };
   /* ── 경로선을 PSD '패스'(셰이프 레이어)로 ──
 
      기본은 래스터다 — 지도 렌더러가 그린 캔버스를 그대로 굽는다. 그래서 선 굵기·점선이
@@ -4242,6 +4242,15 @@ function initRecorder(map) {
     });
   }
 
+  let _agPsdLoading = null;
+  function loadAgPsd() {
+    if (window.agPsd) return Promise.resolve(window.agPsd);
+    if (_agPsdLoading) return _agPsdLoading;
+    _agPsdLoading = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = './recorder/js/vendor/ag-psd.js';
+      s.onload = () => window.agPsd ? res(window.agPsd) : rej(new Error('agPsd 전역이 없습니다'));
+      s.onerror = () => { _agPsdLoading = null; rej(new Error('recorder/js/vendor/ag-psd.js 를 불러오지 못했습니다')); };
       document.head.appendChild(s);
     });
     return _agPsdLoading;
@@ -4417,6 +4426,14 @@ function initRecorder(map) {
         }
       }
 
+      // 3-b) 직접 그린 선 — 경로와 무관하므로 따로 한 장
+      if (map.getLayer('draw-lines-layer')) {
+        setStatus('직접 그린 선 캡처 중…', 'busy');
+        allIds.forEach(id => setVis(id, id === 'draw-lines-layer' ? 'visible' : 'none'));
+        const img = await captureTransparent();
+        if (hasPixels(img)) layers.push({ name: '직접 그린 선', imageData: img });
+      }
+
       /* 4) 핀 — 핀마다 레이어 하나씩.
             capture-pins 소스에 해당 핀 하나만 남겨 그린다. */
       if (showPins && map.getLayer('capture-pins-layer') && _capPins.length) {
@@ -4426,14 +4443,6 @@ function initRecorder(map) {
         setVis('capture-pins-layer', 'visible');   // 목록에 없던 경우까지 확실히
         const src = map.getSource('capture-pins');
         const full = capPinFC(performance.now());          // 전부 size 1 인 상태
-      // 3-b) 직접 그린 선 — 경로와 무관하므로 따로 한 장
-      if (map.getLayer('draw-lines-layer')) {
-        setStatus('직접 그린 선 캡처 중…', 'busy');
-        allIds.forEach(id => setVis(id, id === 'draw-lines-layer' ? 'visible' : 'none'));
-        const img = await captureTransparent();
-        if (hasPixels(img)) layers.push({ name: '직접 그린 선', imageData: img });
-      }
-
         const kids = [];
         const label = (p, i) => {
           if (p.text) return p.text;

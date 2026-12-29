@@ -8,7 +8,7 @@
    영국 등 다른 나라를 뽑는 `build-admin1-lines.mjs` 도 같은 모듈을 쓴다.
 
    재료
-     대한민국 — sido-hires.json 의 시도 17개
+     대한민국 — sido-hires.json 의 시도 (통합 뒤 16개, lib/sido-merge.mjs)
      북한     — admin1.json 의 북한 13개
 
    좌표는 소수점 5자리(약 1m). 색칠 쪽도 같은 정밀도로 넣어 두었다.
@@ -17,13 +17,14 @@
 */
 import fs from 'node:fs';
 import { sharedLines } from './lib/shared-edges.mjs';
+import { SIDO_COUNT } from './lib/sido-merge.mjs';
 
 const R = 'recorder/js/data/';
 
 const hires = JSON.parse(fs.readFileSync(R + 'sido-hires.json'));
 const admin1 = JSON.parse(fs.readFileSync(R + 'admin1.json'));
 const nk = admin1.features.filter(f => f.properties.country === '북한');
-if (hires.features.length !== 17) throw new Error(`시도가 ${hires.features.length}개`);
+if (hires.features.length !== SIDO_COUNT) throw new Error(`시도가 ${hires.features.length}개`);
 if (nk.length !== 13) throw new Error(`북한 도가 ${nk.length}개`);
 
 console.log('행정구역 경계선을 뽑는 중…');
