@@ -2246,6 +2246,56 @@ function initRecorder(map) {
   function trimArcEnd(coords) {
     if (!coords || coords.length < 2) return coords;
     let remain = Math.max(10, Math.min(26, 15 * 11 / map.getZoom()));
+  /* 경로 좌표에서 거리 비율 t0~t1 구간만 잘라낸다.
+     **잣대는 반드시 pathWpFracs·partialPath 와 같은 누적 geoDist 여야 한다** — 도(度)로 재면
+     높은 위도의 동서 구간이 길게 잡혀 잘린 자리가 경유지 핀과 어긋난다. */
+  function sliceFrac(coords, t0, t1) {
+    if (!coords || coords.length < 2) return [];
+    const seg = [], cum = [0];
+    for (let i = 1; i < coords.length; i++) { const d = geoDist(coords[i-1], coords[i]); seg.push(d); cum.push(cum[i-1] + d); }
+    const total = cum[cum.length-1] || 1;
+    const a = total * Math.max(0, Math.min(1, t0)), b = total * Math.max(0, Math.min(1, t1));
+    if (!(b > a)) return [];
+    const at = (dist) => {
+      for (let i = 1; i < coords.length; i++) {
+        if (cum[i] >= dist) { const r = seg[i-1] ? (dist - cum[i-1]) / seg[i-1] : 0; return lerpPt(coords[i-1], coords[i], r); }
+      }
+      return coords[coords.length-1];
+    };
+    const out = [at(a)];
+    for (let i = 0; i < coords.length; i++) if (cum[i] > a && cum[i] < b) out.push(coords[i]);
+    out.push(at(b));
+    return out;
+  }
+
+  /* 거점 이름 — 라벨을 붙였으면 그것, 아니면 출발/경유지 n/도착.
+     **routeWaypointCoords 와 순서·개수가 정확히 같아야 한다** (둘 다 카메라가 지정된
+     경유지만 센다). 어긋나면 구간 이름이 한 칸씩 밀린다. */
+  function routeStopNames() {
+    const out = [];
+    if (startCam) out.push(PIN.start.label || '출발');
+    waypoints.forEach((w, k) => { if (w.cam) out.push(w.label || ('경유지 ' + (k + 1))); });
+    if (endCam) out.push(PIN.end.label || '도착');
+    return out;
+  }
+
+  /* 경로선을 거점에서 잘라 구간 목록으로. PSD 에서 A-B / B-C 를 따로 만지려면
+     구간이 나뉘어 있어야 한다. 경유지가 없으면 나눌 것이 없으므로 한 덩어리로 돌려준다. */
+  function routeLegCoords() {
+    const coords = _lastRouteCoords;
+    if (!coords || coords.length < 2) return [];
+    const names = routeStopNames();
+    const whole = [{ name: names.length >= 2 ? `${names[0]} → ${names[names.length-1]}` : '경로선', coords }];
+    const fr = pathWpFracs(coords);
+    if (!fr || fr.length < 3 || names.length !== fr.length) return whole;   // 거점이 둘뿐 = 구간 하나
+    const legs = [];
+    for (let i = 0; i < fr.length - 1; i++) {
+      const c = sliceFrac(coords, fr[i], fr[i+1]);
+      if (c.length >= 2) legs.push({ name: `${names[i]} → ${names[i+1]}`, coords: c });
+    }
+    return legs.length ? legs : whole;
+  }
+
     // 마지막 경유지~도착 구간 화면 길이의 40%로 제한 → 줌아웃(미리보기) 시에도 경유지를 넘어 자르지 않음
     const pts = routeWaypointCoords();
     if (pts.length >= 2) {
@@ -4127,6 +4177,71 @@ function initRecorder(map) {
       s.src = './recorder/js/vendor/ag-psd.js';
       s.onload = () => window.agPsd ? res(window.agPsd) : rej(new Error('agPsd 전역이 없습니다'));
       s.onerror = () => { _agPsdLoading = null; rej(new Error('recorder/js/vendor/ag-psd.js 를 불러오지 못했습니다')); };
+  /* ── 경로선을 PSD '패스'(셰이프 레이어)로 ──
+
+     기본은 래스터다 — 지도 렌더러가 그린 캔버스를 그대로 굽는다. 그래서 선 굵기·점선이
+     화면과 완전히 같지만, 포토샵에서는 그림이라 굵기를 못 바꾼다.
+
+     패스로 내보내면 셰이프 레이어가 된다 — 펜 툴로 점을 옮기고 획 굵기를 바꿀 수 있다.
+     ag-psd 가 `vectorMask`(패스)·`vectorStroke`(획)·`vectorFill`(색)을 **쓸 수 있다**
+     (핸들러 네 번째 인자가 writer다. 읽기 전용이 아니다).
+
+     **좌표는 픽셀이다.** ag-psd 가 쓸 때 width/height 로 나눠 PSD 의 0~1 고정소수점으로
+     바꾼다. 그런데 `map.project()` 는 **CSS 픽셀**이고 PSD 크기는 캔버스(기기) 픽셀이라,
+     레티나에서 2배 어긋난다. 비율을 곱해 맞춘다.
+
+     knot 하나는 `[제어점in, 앵커, 제어점out]` 여섯 값이다. 직선이라 셋을 같은 점으로 둔다 —
+     베지어 핸들이 앵커에 붙어 있으면 그 구간이 직선으로 그려진다.
+
+     **획(vectorStroke)에 기대면 안 된다.** 처음엔 열린 패스에 `vectorStroke` 를 얹고
+     `fillEnabled: false` 로 채우기를 껐다. 파일에는 그대로 들어가지만(왕복으로 확인했다)
+     **포토샵은 그 획을 안 그리고 채우기만 그린다** — 채우기를 끄면 레이어가 통째로 안 보이고,
+     켜면 벡터 마스크가 첫 점과 끝 점을 이어 영역을 만들어 없던 직선이 생긴다.
+     벡터 마스크는 본래 '오려내는 영역'이라 열린 패스도 닫아서 쓰기 때문이다.
+
+     그래서 **선의 윤곽을 우리가 닫힌 도형으로 만들어 채운다.** 한쪽 변을 따라가고 반대쪽으로
+     되돌아오므로 이어지는 직선이 생길 자리가 없다. 대신 굵기가 도형에 구워지므로 포토샵의
+     획 슬라이더로는 못 바꾼다 — 점을 옮기는 편집은 그대로 된다. */
+
+  function routeVectorLayers() {
+    const legs = routeLegCoords();
+    if (!legs.length) return [];
+    const cv = map.getCanvas();
+    const sx = cv.width / (cv.clientWidth || cv.width);
+    const sy = cv.height / (cv.clientHeight || cv.height);
+    const hex = $('route-color').value || '#000000';
+    const color = {
+      r: parseInt(hex.slice(1, 3), 16) || 0,
+      g: parseInt(hex.slice(3, 5), 16) || 0,
+      b: parseInt(hex.slice(5, 7), 16) || 0,
+    };
+    const lineWidth = Math.max(0.1, parseFloat($('route-width').value) * sx);
+
+    return legs.map((leg, i) => {
+      const knots = leg.coords.map((c) => {
+        const p = map.project(c);
+        const x = p.x * sx, y = p.y * sy;
+        return { linked: false, points: [x, y, x, y, x, y] };
+      });
+      return {
+        name: layerName(leg.name, '경로선 ' + (i + 1)),
+        // 셰이프 레이어는 픽셀이 없다. 빈 사각형으로 두고 패스가 모양을 정한다.
+        top: 0, left: 0, bottom: cv.height, right: cv.width,
+        vectorMask: { paths: [{ open: true, knots }] },
+        vectorFill: { type: 'color', color },
+        vectorStroke: {
+          strokeEnabled: true,
+          fillEnabled: false,           // 열린 선이라 안쪽을 채우면 안 된다
+          lineWidth: { value: lineWidth, units: 'Pixels' },
+          content: { type: 'color', color },
+          lineCapType: 'round',
+          lineJoinType: 'round',
+          lineAlignment: 'center',
+        },
+      };
+    });
+  }
+
       document.head.appendChild(s);
     });
     return _agPsdLoading;
@@ -4267,14 +4382,38 @@ function initRecorder(map) {
         else if (kids.length) layers.push({ name: '색칠', opened: false, children: kids });
       }
 
-      // 3) 경로선 — 한 덩어리로 (선·점·화살표·직접 그린 선이 하나의 그림)
+      /* 3) 경로선 — 경유지로 나뉜 구간마다 레이어 하나씩.
+            핀과 같은 방식이다 — 소스에 그 구간만 남기고 찍는다.
+
+            **직접 그린 선은 여기서 뺀다.** 경로와 무관한 데다, 같이 두면 구간마다 다시
+            찍혀 레이어마다 같은 선이 겹쳐 들어간다. 아래에서 따로 한 장으로 뽑는다. */
+      const asVector = $('psd-route-vector') && $('psd-route-vector').checked;
+      if (asVector) {
+        /* 패스로 내보내기 — 캡처가 필요 없다. 지도를 찍는 게 아니라 좌표를 그대로 넣는다.
+           점선·화살표는 패스로 안 나온다(점 도형과 심볼이라 선이 아니다) — 그건 래스터로만
+           나오므로, 패스를 고르면 실선 하나로만 들어간다. */
+        const vecs = routeVectorLayers();
+        if (vecs.length === 1) layers.push({ ...vecs[0], name: '경로선' });
+        else if (vecs.length) layers.push({ name: '경로선', opened: false, children: vecs });
+      }
       {
-        const ids = OVERLAY_LAYERS.경로선.filter(id => map.getLayer(id));
-        if (ids.length) {
-          setStatus('경로선 캡처 중…', 'busy');
-          allIds.forEach(id => setVis(id, ids.includes(id) ? 'visible' : 'none'));
-          const img = await captureTransparent();
-          if (hasPixels(img)) layers.push({ name: '경로선', imageData: img });
+        const routeIds = asVector ? []
+          : ['route-line-layer', 'route-dots-layer', 'route-arrow-layer'].filter(id => map.getLayer(id));
+        const legs = routeIds.length ? routeLegCoords() : [];
+        if (legs.length) {
+          const savedCoords = _lastRouteCoords.slice(), savedArrow = _lastRouteArrow;
+          const kids = [];
+          for (let i = 0; i < legs.length; i++) {
+            setStatus(`경로선 ${i + 1}/${legs.length} 캡처 중…`, 'busy');
+            allIds.forEach(id => setVis(id, routeIds.includes(id) ? 'visible' : 'none'));
+            // 화살표는 마지막 구간에만 — 구간마다 붙으면 어디가 도착인지 헷갈린다
+            setRouteData(legs[i].coords, i === legs.length - 1);
+            const img = await captureTransparent();
+            if (hasPixels(img)) kids.push({ name: layerName(legs[i].name, '경로선 ' + (i + 1)), imageData: img });
+          }
+          setRouteData(savedCoords, savedArrow);   // 화면의 선을 원래대로 되돌린다
+          if (kids.length === 1) layers.push({ name: '경로선', imageData: kids[0].imageData });
+          else if (kids.length) layers.push({ name: '경로선', opened: false, children: kids });
         }
       }
 
@@ -4287,6 +4426,14 @@ function initRecorder(map) {
         setVis('capture-pins-layer', 'visible');   // 목록에 없던 경우까지 확실히
         const src = map.getSource('capture-pins');
         const full = capPinFC(performance.now());          // 전부 size 1 인 상태
+      // 3-b) 직접 그린 선 — 경로와 무관하므로 따로 한 장
+      if (map.getLayer('draw-lines-layer')) {
+        setStatus('직접 그린 선 캡처 중…', 'busy');
+        allIds.forEach(id => setVis(id, id === 'draw-lines-layer' ? 'visible' : 'none'));
+        const img = await captureTransparent();
+        if (hasPixels(img)) layers.push({ name: '직접 그린 선', imageData: img });
+      }
+
         const kids = [];
         const label = (p, i) => {
           if (p.text) return p.text;

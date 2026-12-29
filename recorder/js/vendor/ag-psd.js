@@ -629,6 +629,18 @@ addHandler('vmsk', hasKey('vectorMask'), (reader, target, left, { width, height 
 });
 // TODO: need to write vmsk if has outline ?
 addHandlerAlias('vsms', 'vmsk');
+/* ── ColorMap 패치: vsms 도 파일에 쓴다 ──
+   addHandlerAlias 는 **읽기 맵(infoHandlersMap)에만** 등록한다. 쓰기는 infoHandlers 배열을
+   훑으므로 vsms 는 절대 안 쓰인다. 그런데 포토샵의 셰이프 레이어(Live Shape)는 vsms 를 보고,
+   vmsk 만 있으면 '단색 칠 + 벡터 마스크' 로만 읽어 획(vstk)을 그리지 않는다 — 그러면 채우기만
+   보이고, 벡터 마스크가 열린 패스의 양 끝을 이어 없던 직선이 생긴다.
+   그래서 vmsk 핸들러를 vsms 키로 한 번 더 등록한다. 포토샵이 저장한 파일에도 둘 다 들어 있다.
+   **ag-psd 를 새로 받으면 이 패치가 사라진다** — test/psd-vector.test.js 가 그걸 잡는다. */
+(function () {
+    var h = exports.infoHandlers.filter(function (x) { return x.key === 'vmsk'; })[0];
+    var already = exports.infoHandlers.some(function (x) { return x.key === 'vsms'; });
+    if (h && !already) exports.infoHandlers.push({ key: 'vsms', has: h.has, read: h.read, write: h.write });
+})();
 // addHandlerAlias('vmsk', 'vsms');
 addHandler('vowv', // something with vectors?
 hasKey('vowv'), (reader, target) => {

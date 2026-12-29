@@ -514,6 +514,12 @@
         <small>(색칠 영역만)</small>
       </button>
     </div>
+    <!-- PSD 의 경로선을 그림 대신 셰이프 레이어(패스)로. 포토샵에서 점을 옮기고 굵기를
+         바꿀 수 있다. 아직 기본은 꺼둔다 — 포토샵에서 열어 확인한 뒤 기본값을 정한다. -->
+    <div class="map-color-row" id="psd-vector-row">
+      <label class="mc-toggle" for="psd-route-vector" title="PSD 의 경로선을 그림이 아니라 편집 가능한 패스(셰이프 레이어)로 저장합니다">경로선을 패스로 (PSD)</label>
+      <input type="checkbox" id="psd-route-vector" />
+    </div>
   </section>
 
   <div id="panel-zoom-control" aria-label="지도 확대·축소">
