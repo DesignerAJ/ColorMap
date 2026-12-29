@@ -1,7 +1,7 @@
 # 국가, 대한민국 시도 경계 및 영역 지도
 > by KBS 보도그래픽부
 >
-> 현재 릴리스: **v3.1.0**
+> 현재 릴리스: **v3.3.0**
 
 ## 카메라 경로 녹화 통합
 
@@ -25,7 +25,7 @@ MP4는 별도 보조 버튼 없이 프레임 단위 경로 렌더링 방식으�
 ## 버전 표기 규칙
 
 ColorMap 릴리스는 `v(Major.Minor.Patch)` 구조로 표기합니다. 실제 버전에는 괄호를 쓰지 않고,
-세 숫자를 항상 모두 적어 앞에 `v`를 붙입니다. 이번 릴리스의 표준 표기는 `v3.1.0`입니다.
+세 숫자를 항상 모두 적어 앞에 `v`를 붙입니다. 이번 릴리스의 표준 표기는 `v3.3.0`입니다.
 
 - **Major**: 하위 버전과 호환되지 않는 변경이나 대대적인 변화가 있을 때 올립니다. 예를 들어
   `v1.0.0` 방식의 클라이언트가 `v2.0.0` API에 접근할 수 없다면 Major 변경입니다.
@@ -123,6 +123,20 @@ node recorder/tools/build-admin1-clip.mjs         # 영해를 잘라내고 핀�
 
 `build-admin1-hires.mjs` 와 `-osm.mjs` 는 **연달아 두 번 돌리면 안 됩니다** — 덮어쓴 자기
 출력을 다시 읽어 전부 건너뜁니다. 다시 만들려면 split 부터.
+
+대한민국 시도만 바뀌었을 때(시도 통합 등)는 split 을 통째로 돌리지 말고 아래 순서로 합니다.
+split 은 `admin1/` 을 비우고 다시 까는 도구라, 그 뒤 단계(hires·osm·clip)를 전부 다시 돌려야
+하기 때문입니다. 통합 대응표는 `recorder/tools/lib/sido-merge.mjs` 한 곳에 있습니다.
+
+```bash
+node recorder/tools/build-sido-hires.mjs           # 시군구 → 시도 (통합 반영)
+node recorder/tools/build-kr-admin1.mjs            # admin1.json 의 대한민국
+node recorder/tools/build-admin1-split.mjs --korea # admin1-meta·core 의 대한민국만 갈아끼운다
+node recorder/tools/build-korea-admin1-lines.mjs   # 행정구역선
+node recorder/tools/build-korea-countries.mjs      # 국가 색칠
+node recorder/tools/build-regions-sido.mjs         # regions.js 의 저해상도 폴백
+node --test test/*.test.js
+```
 
 북한 1급 행정구역(`admin1.json` 안의 '북한' 13개)은 OpenStreetMap 에서 받아
 `node recorder/tools/build-nk-admin1.mjs` 로 만듭니다. 원래 들어 있던 경계는 도당

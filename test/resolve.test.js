@@ -27,10 +27,24 @@ test('시도: 애매하거나 한 글자면 아무것도 고르지 않는다', (
   }
 });
 
+/* 전남광주통합특별시만 예외다. '전광' 같은 두 글자는 아무도 안 쓰는 말이고,
+   특별법이 정한 약칭 '광주특별시' 를 줄인 '광주' 는 경기 광주시와 헷갈린다. */
+const LONG_ABBR = { '전남광주통합특별시': '전남광주' };
+
 test('시도 약칭은 두 글자다 (칩에 그대로 쓰인다)', () => {
   for (const s of SIDO_META) {
+    if (LONG_ABBR[s.n]) { assert.equal(s.s, LONG_ABBR[s.n]); continue; }
     assert.equal(s.s.length, 2, `${s.n} 의 약칭 '${s.s}' 가 두 글자가 아니다`);
   }
+});
+
+test('전남광주: 통합 이름·옛 이름 어느 쪽으로 쳐도 찾는다', () => {
+  for (const q of ['전남광주', '전남광주통합특별시', '전남', '광주'])
+    assert.equal(sido(q), '전남광주통합특별시', `'${q}' → 전남광주통합특별시`);
+  assert.equal(sido('전라남도'), null, '폐지된 이름이 정식명으로 남아 있다');
+  assert.ok(!SIDO_META.some((s) => s.n === '광주광역시' || s.n === '전라남도'), '폐지된 시도가 목록에 남아 있다');
+  assert.equal(R.stripSido('전남광주통합특별시'), '전남광주');
+  assert.equal(R.sidoAbbr('전남광주통합특별시'), '전남광주', '행정구역 탭에서 약칭으로 못 찾는다');
 });
 
 test('stripSido 는 접미사만 뗀다', () => {

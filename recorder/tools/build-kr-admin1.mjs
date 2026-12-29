@@ -1,4 +1,4 @@
-/* '행정구역' 탭의 대한민국 17개를 우리 시도 데이터로 갈아끼운다.
+/* '행정구역' 탭의 대한민국 시도(통합 뒤 16개)를 우리 시도 데이터로 갈아끼운다.
 
    admin1.json 은 전 세계 1급 행정구역이 한 파일에 들어 있는 외부 데이터인데,
    대한민국 부분이 도당 100~500점짜리 저해상도였다 — 경기도 231점, 강원도 159점.
@@ -20,6 +20,7 @@
 */
 import fs from 'node:fs';
 import { nudgeTouchingHoles } from './lib/rings.mjs';
+import { mergedSido, SIDO_COUNT } from './lib/sido-merge.mjs';
 
 const R = 'recorder/js/data/';
 const PREC = 5;
@@ -47,11 +48,18 @@ const polysOf = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'Mul
 
 const hires = JSON.parse(fs.readFileSync(R + 'sido-hires.json'));
 const admin1 = JSON.parse(fs.readFileSync(R + 'admin1.json'));
-if (hires.features.length !== 17) throw new Error(`시도가 ${hires.features.length}개 — 17개여야 한다`);
+if (hires.features.length !== SIDO_COUNT) throw new Error(`시도가 ${hires.features.length}개 — ${SIDO_COUNT}개여야 한다`);
 
-const old = new Map(admin1.features.filter(f => f.properties.country === '대한민국')
-  .map(f => [RENAMED[f.properties.short] || f.properties.short, f.properties]));
-if (old.size !== 17) throw new Error(`admin1 의 대한민국이 ${old.size}개 — 17개여야 한다`);
+/* 통합된 시도(lib/sido-merge.mjs)는 옛 둘이 한 이름으로 모인다. 카메라는 **더 넓게 비추던 쪽**
+   (줌이 낮은 쪽)을 물려받는다 — 전남광주는 전남(z7)의 것을 쓴다. 광주(z10)를 쓰면 통합시의
+   대부분이 화면 밖이다. 한 번 돌린 뒤에는 admin1 에 이미 통합 이름이 있어 그대로 짝지어진다. */
+const old = new Map();
+for (const f of admin1.features.filter(f => f.properties.country === '대한민국')) {
+  const k = mergedSido(RENAMED[f.properties.short] || f.properties.short);
+  const had = old.get(k);
+  if (!had || f.properties.z < had.z) old.set(k, f.properties);
+}
+if (old.size !== SIDO_COUNT) throw new Error(`admin1 의 대한민국이 ${old.size}개 — ${SIDO_COUNT}개여야 한다`);
 const keep = admin1.features.filter(f => f.properties.country !== '대한민국');
 
 console.log(`admin1.json: 전체 ${admin1.features.length} · 대한민국 ${old.size} · 나머지 ${keep.length}\n`);

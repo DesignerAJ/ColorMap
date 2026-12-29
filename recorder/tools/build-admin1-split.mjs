@@ -28,6 +28,7 @@
 
    출처: Natural Earth (public domain). README 에 밝혀 둘 것.
    실행: node recorder/tools/build-admin1-split.mjs
+         node recorder/tools/build-admin1-split.mjs --korea   (대한민국만 — 아래 설명)
 */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -92,6 +93,37 @@ const koToIso = {};
 COUNTRIES.forEach((c) => { koToIso[clean(c.n)] = c.i; });
 
 const admin1 = JSON.parse(fs.readFileSync(R + 'admin1.json', 'utf8'));
+
+/* --korea : 대한민국 구역만 admin1.json 에서 다시 옮겨 단다 (meta·core 두 파일만 고친다).
+   build-kr-admin1.mjs 를 다시 돌렸을 때(시도 통합 등) 쓴다.
+   **그냥 다시 돌리면 안 되는 이유** — 이 도구는 admin1/ 을 비우고 227개국을 Natural Earth 로
+   다시 깐다. 그 위에 hires·osm·clip·firstlevel 이 얹은 것(geoBoundaries·OSM·영해 자르기)이
+   전부 날아가고, 되살리려면 Overpass·geoBoundaries 를 다시 받아야 한다. 대한민국은 KEEP 이라
+   변환 없이 core 에 그대로 들어가므로 이 두 파일만 바꾸면 전체 재생성과 결과가 같다. */
+if (process.argv.includes('--korea')) {
+  const KR = '대한민국';
+  const fresh = admin1.features.filter((f) => f.properties.country === KR)
+    .map((f) => ({ type: 'Feature', properties: f.properties,
+                   geometry: { type: f.geometry.type, coordinates: trim(f.geometry.coordinates) } }));
+  if (!fresh.length) throw new Error('admin1.json 에 대한민국이 없다');
+  // 원래 자리에 끼운다 — 순서가 바뀌면 diff 가 쓸데없이 커진다
+  const splice = (feats, add) => {
+    const at = feats.findIndex((f) => f.properties.country === KR);
+    const rest = feats.filter((f) => f.properties.country !== KR);
+    rest.splice(at < 0 ? rest.length : at, 0, ...add);
+    return rest;
+  };
+  const metaFile = JSON.parse(fs.readFileSync(R + 'admin1-meta.json', 'utf8'));
+  const coreFile = JSON.parse(fs.readFileSync(R + 'admin1-core.json', 'utf8'));
+  metaFile.features = splice(metaFile.features,
+    fresh.map((f) => ({ type: 'Feature', properties: f.properties, geometry: null })));
+  coreFile.features = splice(coreFile.features, fresh);
+  fs.writeFileSync(R + 'admin1-meta.json', JSON.stringify(metaFile));
+  fs.writeFileSync(R + 'admin1-core.json', JSON.stringify(coreFile));
+  console.log(`대한민국 ${fresh.length}개 구역을 admin1-meta·admin1-core 에 갈아끼웠다 (나머지는 그대로)`);
+  process.exit(0);
+}
+
 const ne = await loadNaturalEarth();
 
 const neByIso = new Map();

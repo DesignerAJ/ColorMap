@@ -36,6 +36,7 @@
 import fs from 'node:fs';
 import { cleanRing } from './lib/clean.mjs';
 import { nudgeTouchingHoles, buildPolygons } from './lib/rings.mjs';
+import { mergedSido, SIDO_SHORT } from './lib/sido-merge.mjs';
 import path from 'node:path';
 
 const SRC = 'recorder/js/data/sigungu.json';
@@ -137,7 +138,8 @@ function assembleRings(edges, coord) {
 const src = JSON.parse(fs.readFileSync(SRC, 'utf8'));
 const groups = new Map();
 for (const f of src.features || []) {
-  const sd = f.properties?.sido;
+  // 통합된 시도는 새 이름으로 묶는다 (lib/sido-merge.mjs). 맞닿은 변이 상쇄되며 옛 경계가 사라진다.
+  const sd = f.properties?.sido && mergedSido(f.properties.sido);
   if (!sd || !f.geometry) continue;
   if (!groups.has(sd)) groups.set(sd, []);
   groups.get(sd).push(f);
@@ -188,7 +190,7 @@ for (const [sido, feats] of groups) {
 
   features.push({
     type: 'Feature',
-    properties: { name: sido, short: sido.replace(/(특별자치도|특별자치시|특별시|광역시|도)$/, '') || sido },
+    properties: { name: sido, short: SIDO_SHORT[sido] || sido.replace(/(특별자치도|특별자치시|특별시|광역시|도)$/, '') || sido },
     geometry: polys.length === 1
       ? { type: 'Polygon', coordinates: polys[0] }
       : { type: 'MultiPolygon', coordinates: polys },
